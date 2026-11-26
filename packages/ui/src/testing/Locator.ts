@@ -69,10 +69,21 @@ export interface Locator {
  * @category getters
  * @since 0.1.0
  */
-export const textOf = (node: Node): string =>
-  node.text !== undefined && node.tag === undefined
-    ? node.text
-    : (node.children ?? []).map(textOf).join("")
+export const textOf = (root: Node): string => {
+  const pending: Array<Node> = [root]
+  const parts: Array<string> = []
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.text !== undefined && node.tag === undefined) {
+      parts.push(node.text)
+    } else if (node.children !== undefined) {
+      for (let index = node.children.length - 1; index >= 0; index--) {
+        pending.push(node.children[index]!)
+      }
+    }
+  }
+  return parts.join("")
+}
 
 /**
  * Every element under `root`, `root` included, in document order.
