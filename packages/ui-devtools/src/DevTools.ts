@@ -97,6 +97,23 @@ export type WebMcpOptions = internal.WebMcpOptions
  * later entries still carry whatever an excluded message changed in the
  * Model. Use `Schema.Redacted` for sensitive values.
  *
+ * Pass `crash: true` in development to show a crash report when a browser
+ * root stops. The report shows the Cause, the last messages and the Model
+ * encoded with its Schema. A mount's own `fallback` takes precedence.
+ *
+ * **Example** (Enabling the development crash screen)
+ *
+ * ```ts import.meta.vitest
+ * import { DevTools } from "@effect/ui-devtools"
+ * import { Layer } from "effect"
+ *
+ * const diagnostics = (development: boolean) =>
+ *   development ? DevTools.layer({ crash: true }) : Layer.empty
+ *
+ * const Development = diagnostics(true)
+ * const Production = diagnostics(false)
+ * ```
+ *
  * Clear empties the timeline while keeping mounted instances and each
  * instance's pre-clear state for the next entry's diff and Time travel. Clear
  * is disabled while the page is paused.
@@ -135,6 +152,7 @@ export type WebMcpOptions = internal.WebMcpOptions
  * @since 0.1.0
  */
 export const layer = (options?: {
+  readonly crash?: boolean | undefined
   readonly position?: Position | undefined
   readonly size?: number | undefined
   readonly exclude?: ReadonlyArray<string> | undefined

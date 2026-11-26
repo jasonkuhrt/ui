@@ -9,6 +9,7 @@ import * as Semaphore from "effect/Semaphore"
 import * as Socket from "effect/socket/Socket"
 import * as Stream from "effect/Stream"
 import * as Control from "./control.ts"
+import * as CrashScreen from "./crashScreen.ts"
 import * as History from "./history.ts"
 import * as InspectorInternal from "./inspector.ts"
 import { type Feed, mountOverlay, Pages, type Position } from "./overlay.ts"
@@ -45,6 +46,7 @@ interface Attached {
 }
 
 export interface Options {
+  readonly crash?: boolean | undefined
   readonly position?: Position | undefined
   readonly size?: number | undefined
   readonly exclude?: ReadonlyArray<string> | undefined
@@ -114,7 +116,7 @@ const makeInternal = (options: Options, auto: boolean): Layer.Layer<never> =>
         isExcluded: (entry) =>
           excluded.get(entry.session)?.delete(entry.seq) === true
       })
-      const history = History.make(size)
+      const history = History.make<MessageLog.Entry>(size)
       const wireHistory = modelContext && History.make(size)
       const roots = new Map<string, BrowserHost.Controllable>()
       let paused: {
@@ -518,7 +520,21 @@ const makeInternal = (options: Options, auto: boolean): Layer.Layer<never> =>
       }
       return Context.make(MessageLog.MessageLog, MessageLog.fanoutAll(logs))
         .pipe(
-          Context.add(BrowserHost.Controllables, controllables)
+          Context.add(BrowserHost.Controllables, controllables),
+          Context.add(
+            BrowserHost.CrashHandler,
+            options.crash !== true ? undefined : {
+              show: (crash, container) =>
+                Effect.andThen(
+                  resume,
+                  CrashScreen.show(
+                    crash,
+                    container,
+                    history.recent(crash.session)
+                  )
+                )
+            }
+          )
         )
     }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
   )

@@ -4,7 +4,7 @@ import { DevTools } from "@effect/ui-devtools"
 import { BrowserHost, Html } from "@effect/ui/html"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Exit, Layer, Schema, Scope } from "effect"
+import { Effect, Exit, Layer, Redacted, Schema, Scope } from "effect"
 import { type Capture, play } from "./fixtures/TwoEditors.ts"
 
 const wait = (ms: number) =>
@@ -217,6 +217,74 @@ const Pair = Html.component({
 }).pipe(Component.provide(Slot.toLayer(SlotView)))
 
 describe("DevTools overlay", { concurrent: false }, () => {
+  it.effect("shows a scoped root crash with redacted context and earlier messages", () =>
+    Effect.gen(function*() {
+      const Message = UiSchema.TaggedEnum({ Incremented: {}, Previewed: {} })
+      const App = Html.component({
+        name: "CrashFixture",
+        model: Schema.Struct({
+          count: Schema.Number,
+          preview: Schema.Boolean,
+          token: Schema.Redacted(Schema.String)
+        }),
+        message: Message
+      }).make({
+        init: () => ({
+          count: 0,
+          preview: false,
+          token: Redacted.make("never-show-this")
+        }),
+        update: {
+          Incremented: ($) => $.evolve({ count: (count) => count + 1 }),
+          Previewed: ($) => $.evolve({ preview: () => true })
+        },
+        view: (h, model) => {
+          if (model.preview) {
+            throw new Error("Preview needs a target", {
+              cause: new TypeError("No target")
+            })
+          }
+          return h.p(String(model.count))
+        }
+      })
+      const app = document.body.appendChild(document.createElement("div"))
+      yield* Effect.addFinalizer(() => Effect.sync(() => app.remove()))
+      const scope = yield* Scope.make()
+      yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+      const services = yield* Layer.build(
+        DevTools.layer({ crash: true, webMcp: false })
+      )
+      const root = yield* BrowserHost.mountEffect(App, {}, app).pipe(
+        Effect.provide(services),
+        Scope.provide(scope)
+      )
+      root.send(Message.Incremented())
+      yield* settle
+      root.send(Message.Previewed())
+      yield* settle
+      const screen = document.querySelector("[data-effect-ui-crash]")
+        ?.shadowRoot
+      assert.exists(screen)
+      const output = text(screen?.querySelector("main"))
+      for (
+        const expected of [
+          "The app stopped",
+          "/CrashFixture",
+          "Phaseview",
+          "Preview needs a target",
+          "No target",
+          "TypeError",
+          "Previewed",
+          "Incremented",
+          "\"count\": 1",
+          "~redacted"
+        ]
+      ) assert.include(output, expected)
+      assert.notInclude(output, "never-show-this")
+      yield* Scope.close(scope, Exit.void)
+      assert.isNull(document.querySelector("[data-effect-ui-crash]"))
+    }).pipe(Effect.scoped))
+
   afterEach(() => {
     localStorage.clear()
   })

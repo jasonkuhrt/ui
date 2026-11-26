@@ -13,8 +13,9 @@ export interface Held {
 
 export type State = (path: string) => BrowserHost.Recorded | undefined
 
-export interface History {
-  readonly record: (entry: Entry, excluded?: boolean) => void
+export interface History<A extends Entry = Entry> {
+  readonly record: (entry: A, excluded?: boolean) => void
+  readonly recent: (session: string) => ReadonlyArray<A>
   readonly clear: (session: string, upTo: number) => void
   readonly drop: (session: string) => void
   readonly holds: (session: string, seq: number) => boolean
@@ -82,11 +83,11 @@ const isDirty = (dirty: ReadonlySet<string>, path: string) => {
   return false
 }
 
-const makeSession = (size: number) => {
+const makeSession = <A extends Entry>(size: number) => {
   const base = new Map<number, Held>()
-  const entries: Array<Entry> = []
+  const entries: Array<A> = []
   const shown = new Set<number>()
-  const coalesced = new Map<number, Entry>()
+  const coalesced = new Map<number, A>()
   let floor = -Infinity
   let last = -Infinity
   const drop = () => {
@@ -107,7 +108,7 @@ const makeSession = (size: number) => {
     return states
   }
   return {
-    record: (entry: Entry, excluded = false) => {
+    record: (entry: A, excluded = false) => {
       if (entry.seq <= last) return
       last = entry.seq
       if (excluded && entry._tag === "Update") {
@@ -119,7 +120,7 @@ const makeSession = (size: number) => {
           ? replaced.queries
           : undefined
         const merged = entry.queries === undefined && queries !== undefined
-          ? { ...entry, queries } as Entry
+          ? { ...entry, queries }
           : entry
         entries.push(merged)
         coalesced.set(entry.instance, merged)
@@ -130,6 +131,7 @@ const makeSession = (size: number) => {
       shown.add(entry.seq)
       while (shown.size > size) drop()
     },
+    recent: () => entries,
     clear: (upTo: number) => {
       while (entries.length > 0 && entries[0]!.seq <= upTo) drop()
     },
@@ -177,16 +179,17 @@ const makeSession = (size: number) => {
   }
 }
 
-export const make = (size: number): History => {
-  const sessions = new Map<string, ReturnType<typeof makeSession>>()
+export const make = <A extends Entry = Entry>(size: number): History<A> => {
+  const sessions = new Map<string, ReturnType<typeof makeSession<A>>>()
   return {
     record: (entry, excluded) => {
       let session = sessions.get(entry.session)
       if (session === undefined) {
-        sessions.set(entry.session, session = makeSession(size))
+        sessions.set(entry.session, session = makeSession<A>(size))
       }
       session.record(entry, excluded)
     },
+    recent: (session) => sessions.get(session)?.recent() ?? [],
     clear: (session, upTo) => {
       sessions.get(session)?.clear(upTo)
     },
