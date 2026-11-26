@@ -48,6 +48,26 @@ It follows the latest entry until one is selected, and remembers whether the pan
 
 It is mounted in an iframe with `MessageLog.noop`, so the page's styles don't reach it, a key pressed or a click in it never reaches the app's document and window listeners, and it never logs its own updates. Its theme follows `prefers-color-scheme`.
 
+## Root crashes
+
+Enable the crash screen in a development browser entry:
+
+```ts
+const Main = BrowserHost.mount(App, {}, document.getElementById("app")!).pipe(
+  Layer.provide(
+    import.meta.env.DEV ? DevTools.layer({ crash: true }) : Layer.empty
+  )
+)
+```
+
+The screen shows the failure phase, the Cause's reasons, the current Model and the recent messages for that mount. The Model and messages use the same Schema redaction as the inspector. **Copy report** copies a plain-text report, including the stack, Model and messages. Treat it like any other development log when sharing it.
+
+Add `DevToolsVite.plugin({ crash: true })` to the development Vite config for original stack locations, source excerpts, editor links and a restart on the next hot update. With Vite, choose a local editor using Vite's usual editor configuration. With another bundler, the screen uses the browser's stack coordinates.
+
+In production, `BrowserHost.mount` and `HtmlHydrate.hydrate` show a short reload message when a root stops. Use the mount's `fallback` option for an app-specific view. It takes precedence over the DevTools screen. A failed child uses its own boundary.
+
+The [counter example](../../examples/counter) demonstrates a render defect and a Command with multiple Cause reasons. Run `pnpm --filter counter dev` and add `?crash` to the URL.
+
 ## The MCP server
 
 `@effect/ui-devtools/node` runs a local server that agents connect to over MCP (Streamable HTTP). With Vite, add the plugin and keep `DevTools.layer()` in the app:

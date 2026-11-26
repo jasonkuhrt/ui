@@ -41,6 +41,18 @@ TagPicker's `update` (see "Composing headless components"). NoteEditor
 draws its own view and has no parts, so the note page hears its `Saved` but
 can't start a save. See **Who owns the state** below.
 
+### Browser root failures
+
+A root that stops shows a short reload message. To render a custom
+message, pass `{ fallback: (_, h) => h.p("Try again in a moment.") }`
+to `BrowserHost.mount` or `HtmlHydrate.hydrate`. In development you can
+provide `DevTools.layer({ crash: true })` from `@effect/ui-devtools`
+to the mount's Layer for a crash report, recent messages and
+the recorded Model. Pass `crash: true` to `DevToolsVite.plugin` in the
+Vite config for original locations and editor links. A mount's own
+`fallback` takes precedence, and related child failures stay at their
+own boundary.
+
 ### Keep-alive children
 
 A child that the view stops declaring unmounts and loses its Model. When
