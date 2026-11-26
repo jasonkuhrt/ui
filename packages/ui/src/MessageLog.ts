@@ -105,6 +105,7 @@ export type FailedIn =
   | "mount"
   | "command"
   | "subscription"
+  | "query"
   | "layer"
   | "fallback"
   | "onEmit"
@@ -820,6 +821,8 @@ export interface SendDropped extends InstanceBase {
 export interface Failed extends InstanceBase {
   readonly _tag: "Failed"
   readonly props: unknown
+  /** The current Model, when init has produced one. */
+  readonly model?: unknown
   readonly in: FailedIn
   readonly name: string | undefined
   readonly cause: Cause.Cause<unknown>
@@ -1247,6 +1250,7 @@ export const Wire = Schema.Union([
   Schema.TaggedStruct("Failed", {
     ...InstanceWire,
     props: Schema.Json,
+    model: Schema.optionalKey(Schema.Json),
     in: Schema.String,
     name: Schema.NullOr(Schema.String),
     cause: CauseWire,
@@ -1634,6 +1638,9 @@ export const makeEncoder = (options?: {
             _tag: "Failed",
             ...instanceBase(entry),
             props: props(entry),
+            ...(entry.model === undefined ? undefined : {
+              model: capped(entry.component, "model", entry.model)
+            }),
             in: entry.in,
             name: entry.name ?? null,
             cause: encodeCause(entry.cause),

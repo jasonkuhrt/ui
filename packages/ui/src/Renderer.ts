@@ -20,6 +20,7 @@
  * @stability experimental
  * @since 0.1.0
  */
+import type * as Cause from "effect/Cause"
 import type * as Context from "effect/Context"
 import type * as Duration from "effect/Duration"
 import type * as Effect from "effect/Effect"
@@ -33,6 +34,7 @@ import type * as Scope from "effect/Scope"
 import type * as Component from "./Component.ts"
 import * as runtime from "./internal/runtime.ts"
 import * as services from "./internal/services.ts"
+import type * as MessageLog from "./MessageLog.ts"
 import type * as View from "./View.ts"
 
 /**
@@ -500,6 +502,21 @@ export interface Refs {
  * @since 0.1.0
  */
 export const Refs: Context.Service<Refs, Refs> = services.Refs
+
+/**
+ * A failure that stopped a mounted root. Child failures handled at their
+ * own boundary do not stop the root.
+ *
+ * @stability experimental
+ * @category models
+ * @since 0.1.0
+ */
+export interface RootCrash {
+  readonly path: string
+  readonly session: string
+  readonly phase: MessageLog.FailedIn
+  readonly cause: Cause.Cause<unknown>
+}
 
 /**
  * A mounted tree.

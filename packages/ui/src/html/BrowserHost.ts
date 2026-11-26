@@ -120,6 +120,7 @@
  */
 import * as hot from "#hot"
 import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
@@ -392,6 +393,42 @@ export type HtmlRoot<V> = [Renderer.HostOf<V>] extends [Html.Host] ? unknown
   }
 
 /**
+ * An adapter for root crashes in a browser document.
+ *
+ * @stability experimental
+ * @category models
+ * @since 0.1.0
+ */
+export interface CrashHandler {
+  readonly show: (
+    crash: Renderer.RootCrash,
+    container: globalThis.Element
+  ) => Effect.Effect<void, never, Scope.Scope>
+}
+
+/**
+ * Handles a failed browser root after the host has drawn its fallback. The
+ * handler runs in the mount's Scope and is called once for that root. A mount
+ * that supplies its own `fallback` chooses that view in place of the handler.
+ *
+ * @stability experimental
+ * @category services
+ * @since 0.1.0
+ */
+export const CrashHandler = Context.Reference<CrashHandler | undefined>(
+  "@effect/ui/html/BrowserHost/CrashHandler",
+  { defaultValue: () => undefined }
+)
+
+const crashFallback = (
+  _: AsyncResult.Failure<never, unknown>,
+  h: View.Helper<never, {}>
+) =>
+  h.el("p").attrs({ role: "alert" }).children(
+    "This app stopped. Reload the page to try again."
+  )
+
+/**
  * The options of `mount` and `mountEffect`, and of `HtmlHydrate.hydrate`.
  *
  * @stability experimental
@@ -399,7 +436,7 @@ export type HtmlRoot<V> = [Renderer.HostOf<V>] extends [Html.Host] ? unknown
  * @since 0.1.0
  */
 export interface MountOptions<V extends View.Elements, RF = never> {
-  /** Shown in the root's place when the root itself fails. */
+  /** Shown in the root's place when it fails. Defaults to a short reload message. */
   readonly fallback?:
     | ((
       failure: AsyncResult.Failure<never, unknown>,
@@ -578,6 +615,12 @@ export const mountRoot = (
         Context.get(outer, messageLog.MessageLog) === messageLog.noop
       ? Context.add(context, messageLog.MessageLog, attached.messageLog)
       : context
+    const crashHandler = options?.fallback === undefined
+      ? Context.getOrUndefined(outer, CrashHandler)
+      : undefined
+    const crash = crashHandler === undefined
+      ? undefined
+      : Deferred.makeUnsafe<Renderer.RootCrash>()
     const root = yield* Effect.provideContext(
       runtime.mountDom(
         component,
@@ -585,7 +628,16 @@ export const mountRoot = (
         container,
         make,
         [Html.name],
-        { ...options, hydrate: hydrating, hot: hotSession, scheduler }
+        {
+          ...options,
+          fallback: options?.fallback ?? crashFallback,
+          hydrate: hydrating,
+          hot: hotSession,
+          scheduler,
+          onCrash: crash === undefined ? undefined : (failure) => {
+            Deferred.doneUnsafe(crash, Effect.succeed(failure))
+          }
+        }
       ),
       mountContext
     )
@@ -607,6 +659,12 @@ export const mountRoot = (
     yield* Effect.addFinalizer(() =>
       Effect.andThen(Effect.sync(unregister), controlled.resume)
     )
+    if (crashHandler !== undefined && crash !== undefined) {
+      yield* Deferred.await(crash).pipe(
+        Effect.flatMap((failure) => crashHandler.show(failure, container)),
+        Effect.forkScoped
+      )
+    }
     return root
   })
 

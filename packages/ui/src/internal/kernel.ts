@@ -161,6 +161,7 @@ export type FailedIn =
   | "layer"
   | "command"
   | "subscription"
+  | "query"
   | "mount"
   | "head"
   | "send"
@@ -213,6 +214,9 @@ export interface Tree {
   ) => void
   readonly init: (inst: Instance) => Next
   readonly log?: Recorder | undefined
+  readonly onCrash?:
+    | ((path: string, where: FailedIn, cause: Cause.Cause<unknown>) => void)
+    | undefined
   readonly fallback?:
     | ((cause: Cause.Cause<unknown>) => View.Node<any, any>)
     | undefined
@@ -489,7 +493,8 @@ export const fail = (
     log(inst, {
       _tag: "Failed",
       props: inst.props,
-      in: where,
+      model: inst.model,
+      in: where === "event" ? "domEvent" : where,
       name,
       cause,
       update,
@@ -528,6 +533,7 @@ export const fail = (
     )
   }
   tree.report(path, where, cause)
+  if (at === undefined) tree.onCrash?.(path, where, cause)
 }
 
 const upOf = (inst: Instance): Instance =>
@@ -1694,6 +1700,7 @@ export interface Options {
   readonly report: Tree["report"]
   readonly context?: Context.Context<any> | undefined
   readonly log?: Recorder | undefined
+  readonly onCrash?: Tree["onCrash"]
   readonly fallback?: Tree["fallback"]
   readonly init?: Tree["init"] | undefined
   readonly schedule?: Tree["schedule"] | undefined

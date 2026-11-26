@@ -895,7 +895,7 @@ describe("Keyed query fields", () => {
         )
         assert.deepStrictEqual([failed?.path, failed?.in, failed?.name], [
           "/List/Board[a]",
-          "subscription",
+          "query",
           `~query/users:${JSON.stringify(JSON.stringify({ id: "boom" }))}`
         ])
       })
@@ -1063,7 +1063,7 @@ describe("Keyed results", () => {
         )
         assert.deepStrictEqual([failed?.path, failed?.in], [
           "/Host/Bad[bad]",
-          "subscription"
+          "query"
         ])
         assert.include(
           TestHost.formatLog(root.log()),

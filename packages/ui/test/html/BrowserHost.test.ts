@@ -85,6 +85,72 @@ interface Native extends View.Elements {
 }
 
 describe("BrowserHost", { concurrent: false }, () => {
+  it.effect("reports a failed root once, after replacing its view, without a message log", () =>
+    Effect.gen(function*() {
+      const App = Html.component({
+        name: "App",
+        model: Schema.Null,
+        message: Schema.Null
+      }).make({
+        init: () => null,
+        update: () => {
+          throw new Error("Update failed")
+        },
+        view: (h) => h.p("Running")
+      })
+      const app = yield* container
+      const reports: Array<Renderer.RootCrash> = []
+      const finished = yield* Deferred.make<void>()
+      const root = yield* BrowserHost.mountEffect(App, {}, app).pipe(
+        Effect.provideService(BrowserHost.CrashHandler, {
+          show: Effect.fnUntraced(function*(failure, target) {
+            assert.strictEqual(target, app)
+            assert.strictEqual(
+              target.querySelector("[role=alert]")?.textContent,
+              "This app stopped. Reload the page to try again."
+            )
+            reports.push(failure)
+            yield* Deferred.succeed(finished, undefined)
+          })
+        })
+      )
+      assert.strictEqual(app.textContent, "Running")
+      root.send(null)
+      yield* Deferred.await(finished)
+      root.send(null)
+      assert.deepStrictEqual(
+        reports.map(({ path, phase, session }) => ({ path, phase, session })),
+        [
+          { path: "/App", phase: "update", session: root.session }
+        ]
+      )
+      assert.include(Cause.pretty(reports[0]!.cause), "Update failed")
+    }).pipe(Effect.scoped))
+
+  it.effect("shows a custom fallback in place of the crash handler", () =>
+    Effect.gen(function*() {
+      const App = Html.component({
+        name: "App",
+        model: Schema.Null,
+        message: Schema.Null
+      }).make({
+        init: () => {
+          throw new Error("Init failed")
+        },
+        update: () => null,
+        view: (h) => h.p("Running")
+      })
+      const app = yield* container
+      yield* BrowserHost.mountEffect(App, {}, app, {
+        fallback: (_, h) => h.el("p", "Support is on the way")
+      }).pipe(
+        Effect.provideService(BrowserHost.CrashHandler, {
+          show: () => Effect.die("Custom fallback should take precedence")
+        })
+      )
+      assert.strictEqual(app.textContent, "Support is on the way")
+    }).pipe(Effect.scoped))
+
   it.effect("the layer provides the document's visibility and connectivity, and stops listening when closed", () =>
     Effect.gen(function*() {
       const scope = yield* Scope.make()

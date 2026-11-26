@@ -1468,12 +1468,13 @@ const Details = (
   const resolved = previous === undefined
     ? undefined
     : session.resolve(previous.seq)
-  const before =
-    resolved !== undefined && resolved._tag !== "Outside" && "model" in resolved
-      ? resolved
-      : previous?.model !== undefined && previous.props !== undefined
-      ? { seq: previous.seq, model: previous.model, props: previous.props }
-      : undefined
+  const before = resolved !== undefined && resolved._tag !== "Outside" &&
+      (resolved._tag === "Update" || resolved._tag === "Mounted" ||
+        resolved._tag === "Waiting")
+    ? resolved
+    : previous?.model !== undefined && previous.props !== undefined
+    ? { seq: previous.seq, model: previous.model, props: previous.props }
+    : undefined
   const unavailable = previous !== undefined && before === undefined
   const changes = state === undefined || before === undefined
     ? []

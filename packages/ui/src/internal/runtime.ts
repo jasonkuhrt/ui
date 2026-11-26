@@ -294,6 +294,7 @@ export interface HotSession {
 }
 
 interface Options {
+  readonly onCrash?: ((crash: Renderer.RootCrash) => void) | undefined
   readonly fallback?:
     | ((
       failure: AsyncResult.Failure<never, unknown>,
@@ -642,6 +643,7 @@ const start = (
     () => queries.made()
   )
   const fallback = options?.fallback
+  const onCrash = options?.onCrash
   let frozen = false
   const queries = makeCell(ctx, options, server, (cache) => {
     cache.onFetch((event) => {
@@ -713,6 +715,15 @@ const start = (
         },
         follow: recording.follow,
         report: reportTo(ctx),
+        onCrash: onCrash === undefined ?
+          undefined :
+          (path, where, cause) =>
+            onCrash({
+              path,
+              session,
+              cause,
+              phase: where === "event" ? "domEvent" : where
+            }),
         fallback: fallback === undefined ?
           undefined :
           (cause) =>

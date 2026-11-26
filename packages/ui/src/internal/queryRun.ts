@@ -127,7 +127,7 @@ const boundOf = (inst: Kernel.Instance): componentQueries.Bound =>
 const failWith = (inst: Kernel.Instance, error: unknown, key?: string): void =>
   Kernel.fail(
     inst,
-    "subscription",
+    "query",
     Cause.isCause(error) ? error : Cause.die(error),
     undefined,
     undefined,
