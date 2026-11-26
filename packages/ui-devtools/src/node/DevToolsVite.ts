@@ -29,7 +29,9 @@ import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
 import type * as DevTools from "../DevTools.ts"
 import { metaName } from "../internal/control.ts"
+import { endpoint } from "../internal/crashFrames.ts"
 import * as DevToolsServer from "./DevToolsServer.ts"
+import * as crashFrames from "./internal/crashFrames.ts"
 import * as hotExports from "./internal/hotExports.ts"
 
 /**
@@ -53,6 +55,8 @@ export interface OverlayOptions {
  * @since 0.1.0
  */
 export interface Options extends DevToolsServer.Options {
+  /** Maps crash frames to their original sources and reloads a crashed page on the next hot update. */
+  readonly crash?: boolean | undefined
   /**
    * Updates edited components in place and preserves compatible component
    * Models and query results across Vite full reloads during development.
@@ -103,6 +107,7 @@ export interface Plugin {
  * @since 0.1.0
  */
 export interface ViteConfig {
+  readonly base?: string | undefined
   readonly experimental?:
     | { readonly hmrPartialAccept?: boolean | undefined }
     | undefined
@@ -126,8 +131,8 @@ export interface TransformContext {
  * @category models
  * @since 0.1.0
  */
-export interface DevServer {
-  readonly config: {
+export interface DevServer extends Partial<Omit<crashFrames.Server, "config">> {
+  readonly config: Partial<crashFrames.Server["config"]> & {
     readonly logger: {
       readonly info: (message: string) => void
       readonly warn: (message: string) => void
@@ -156,15 +161,27 @@ const resolvedHotId = "\0effect-ui-hot"
 const devToolsId = "/@effect-ui/devtools"
 const resolvedDevToolsId = "\0effect-ui-devtools"
 
-const hotClient = [
-  "if (import.meta.hot) {",
-  "  const key = Symbol.for(\"@effect/ui/hot\");",
-  "  import.meta.hot.on(\"vite:beforeFullReload\", () => {",
-  "    globalThis[key]?.();",
-  "  });",
-  "}",
-  ""
-].join("\n")
+const hotClient = (hot: boolean, crash: boolean) =>
+  [
+    "if (import.meta.hot) {",
+    ...(hot ?
+      [
+        "  const key = Symbol.for(\"@effect/ui/hot\");",
+        "  import.meta.hot.on(\"vite:beforeFullReload\", () => {",
+        "    globalThis[key]?.();",
+        "  });"
+      ] :
+      []),
+    ...(crash ?
+      [
+        "  import.meta.hot.on(\"vite:afterUpdate\", () => {",
+        "    if (document.querySelector(\"[data-effect-ui-crash]\")) location.reload();",
+        "  });"
+      ] :
+      []),
+    "}",
+    ""
+  ].join("\n")
 
 const devToolsClient = (options: OverlayOptions): string =>
   [
@@ -217,6 +234,10 @@ const reasonOf = (error: unknown): string =>
  * `DevTools.layer()` explicitly, that layer takes over so only one overlay
  * mounts.
  *
+ * Pass `crash: true` to map frames for a crash screen enabled with
+ * `DevTools.layer({ crash: true })`. The page can open mapped files in
+ * Vite's editor and reloads when Vite applies the next hot update.
+ *
  * Unless `hot: false` is passed, the plugin also injects a small client
  * module that listens for Vite's `vite:beforeFullReload` event so mounted
  * `@effect/ui` roots save each instance's encoded Model and query results to
@@ -240,6 +261,7 @@ export const plugin = (options?: Options): Plugin => {
   const url = DevToolsServer.url(options)
   const size = Math.max(1, options?.size ?? 1_000)
   const hot = options?.hot !== false
+  const crash = options?.crash === true
   const overlay = options?.overlay !== false
   const overlayOptions: OverlayOptions = typeof options?.overlay === "object"
     ? options.overlay
@@ -247,6 +269,7 @@ export const plugin = (options?: Options): Plugin => {
   const devToolsSource = overlay ? devToolsClient(overlayOptions) : undefined
   let bound = Promise.resolve(false)
   let partial = false
+  let crashEndpoint: string | undefined
   return {
     name: "effect-ui-devtools",
     apply: (_, env) =>
@@ -260,14 +283,14 @@ export const plugin = (options?: Options): Plugin => {
       partial = hot && config.experimental?.hmrPartialAccept === true
     },
     resolveId: (id) =>
-      hot && id === hotId
+      (hot || crash) && id === hotId
         ? resolvedHotId
         : overlay && id === devToolsId
         ? resolvedDevToolsId
         : undefined,
     load: (id) =>
       id === resolvedHotId
-        ? hotClient
+        ? hotClient(hot, crash)
         : id === resolvedDevToolsId
         ? devToolsSource
         : undefined,
@@ -280,7 +303,26 @@ export const plugin = (options?: Options): Plugin => {
       return { code: code + hotExports.footer(found), map: null }
     },
     configureServer: (server) => {
-      const { logger } = server.config
+      const { base, cacheDir, logger, root } = server.config
+      if (
+        crash && root !== undefined && cacheDir !== undefined &&
+        base !== undefined &&
+        server.environments !== undefined && server.middlewares !== undefined
+      ) {
+        crashFrames.install({
+          config: {
+            root,
+            cacheDir,
+            base,
+            ...(server.config.server === undefined
+              ? {}
+              : { server: server.config.server })
+          },
+          environments: server.environments,
+          middlewares: server.middlewares
+        })
+        crashEndpoint = base + endpoint.slice(1)
+      }
       let settle: (ok: boolean) => void = () => {}
       bound = new Promise((resolve) => settle = resolve)
       const fiber = Layer.build(DevToolsServer.layer(options)).pipe(
@@ -324,7 +366,14 @@ export const plugin = (options?: Options): Plugin => {
           injectTo: "head-prepend"
         })
       }
-      if (hot) {
+      if (crashEndpoint !== undefined) {
+        tags.push({
+          tag: "meta",
+          attrs: { name: "effect-ui-crash-frames", content: crashEndpoint },
+          injectTo: "head"
+        })
+      }
+      if (hot || crash) {
         tags.push({
           tag: "script",
           attrs: { type: "module", src: hotId },
