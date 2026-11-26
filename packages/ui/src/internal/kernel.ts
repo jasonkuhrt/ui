@@ -1467,52 +1467,92 @@ const patchElement = (
   view: View.Element<any, any>
 ): void => {
   const host = inst.tree.host
-  const node = rec.node
-  const layers = view.owned?.length ? view.owned : prev.owned
-  if (layers?.length) view = owned(inst, view, layers)
-  rec.v = view
-  if (prev.attrs !== view.attrs) patchAttrs(host, node, prev.attrs, view.attrs)
-  if (
-    view.handlers !== prev.handlers || view.eventOptions !== prev.eventOptions
-  ) {
-    host.setEvents(
-      node,
-      rec,
-      prev.handlers === View.noFields && prev.eventOptions === View.noFields
-    )
-  }
-  const views = view.children
-  const olds = rec.kids
-  if (dev && views.length > 1) checkKeys(inst.path, views)
-  if (olds === undefined) {
-    if (views.length > 0) {
-      const kids: Array<Rec> = new Array(views.length)
-      for (let index = 0; index < views.length; index++) {
-        place(host, node, kids[index] = create(inst, views[index]!), null)
-      }
-      rec.kids = kids
+  let afterChildren:
+    | Array<{
+      readonly rec: Rec
+      readonly prev: View.Element<any, any>
+      readonly view: View.Element<any, any>
+    }>
+    | undefined
+  // Follow the common single-child case without one call frame per element.
+  for (;;) {
+    const node = rec.node
+    const layers = view.owned?.length ? view.owned : prev.owned
+    if (layers?.length) view = owned(inst, view, layers)
+    rec.v = view
+    if (prev.attrs !== view.attrs) {
+      patchAttrs(host, node, prev.attrs, view.attrs)
     }
-  } else if (views.length === 0) {
-    for (let index = 0; index < olds.length; index++) {
-      release(inst, olds[index]!)
-    }
-    if (host.clear !== undefined) host.clear(node)
-    else {for (let index = 0; index < olds.length; index++) {
-        unplace(host, node, olds[index]!)
-      }}
-    rec.kids = undefined
-  } else if (views.length === 1 && olds.length === 1) {
-    const old = olds[0]!
-    const next = views[0]!
-    if (next._tag === "Text" && old.v._tag === "Text") {
-      if (old.v.text !== next.text) host.setText(old.node, next.text)
-      old.v = next
-    } else if (
-      next._tag === "Element" && old.v !== next && pairs(old.v, next)
+    if (
+      view.handlers !== prev.handlers || view.eventOptions !== prev.eventOptions
     ) {
-      patchElement(inst, old, old.v as View.Element<any, any>, next)
-    } else olds[0] = patch(inst, old, next)
-  } else rec.kids = patchList(inst, node, olds, views, null, true)
+      host.setEvents(
+        node,
+        rec,
+        prev.handlers === View.noFields && prev.eventOptions === View.noFields
+      )
+    }
+    const views = view.children
+    const olds = rec.kids
+    if (dev && views.length > 1) checkKeys(inst.path, views)
+    if (olds === undefined) {
+      if (views.length > 0) {
+        const kids: Array<Rec> = new Array(views.length)
+        for (let index = 0; index < views.length; index++) {
+          place(host, node, kids[index] = create(inst, views[index]!), null)
+        }
+        rec.kids = kids
+      }
+    } else if (views.length === 0) {
+      for (let index = 0; index < olds.length; index++) {
+        release(inst, olds[index]!)
+      }
+      if (host.clear !== undefined) host.clear(node)
+      else {for (let index = 0; index < olds.length; index++) {
+          unplace(host, node, olds[index]!)
+        }}
+      rec.kids = undefined
+    } else if (views.length === 1 && olds.length === 1) {
+      const old = olds[0]!
+      const next = views[0]!
+      if (next._tag === "Text" && old.v._tag === "Text") {
+        if (old.v.text !== next.text) host.setText(old.node, next.text)
+        old.v = next
+      } else if (
+        next._tag === "Element" && old.v !== next && pairs(old.v, next)
+      ) {
+        if (
+          prev.props !== view.props || prev.mount !== view.mount ||
+          (host.controlled !== undefined && view.props !== View.noFields)
+        ) {
+          ;(afterChildren ??= []).push({ rec, prev, view })
+        }
+        rec = old
+        prev = old.v as View.Element<any, any>
+        view = next
+        continue
+      } else olds[0] = patch(inst, old, next)
+    } else rec.kids = patchList(inst, node, olds, views, null, true)
+    finishElementPatch(inst, rec, prev, view)
+    break
+  }
+  // Props and mounts run after their children, including on the single-child path.
+  if (afterChildren !== undefined) {
+    for (let index = afterChildren.length - 1; index >= 0; index--) {
+      const { rec, prev, view } = afterChildren[index]!
+      finishElementPatch(inst, rec, prev, view)
+    }
+  }
+}
+
+const finishElementPatch = (
+  inst: Instance,
+  rec: Rec,
+  prev: View.Element<any, any>,
+  view: View.Element<any, any>
+): void => {
+  const host = inst.tree.host
+  const node = rec.node
   // After the children, so a select's value wins over its options'.
   if (
     prev.props !== view.props ||
